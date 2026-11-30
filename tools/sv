@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+: "${WOW_DIR:?set WOW_DIR to the World of Warcraft folder}"
+wtf="$WOW_DIR/${WOW_FLAVOR:-_forever_}/WTF"
+here="$(dirname "$(readlink -f "$0")")"
+addon="${1:-WFKit}"
+[ $# -gt 0 ] && shift
+for f in "$wtf"/Account/*/SavedVariables/"$addon".lua; do
+  [ -e "$f" ] || { echo "no SavedVariables for $addon in $wtf, /reload or log out first" >&2; exit 1; }
+  exec lua5.1 "$here/svdump.lua" "$f" "$@"
+done

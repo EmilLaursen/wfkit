@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+: "${WOW_DIR:?set WOW_DIR to the World of Warcraft folder}"
+addons="$WOW_DIR/${WOW_FLAVOR:-_forever_}/Interface/AddOns"
+[ -d "$addons" ] || { echo "no AddOns folder at $addons" >&2; exit 1; }
+[ $# -gt 0 ] || set -- "$(dirname "$(readlink -f "$0")")/../WFKit"
+for dir in "$@"; do
+  src="$(readlink -f "$dir")"
+  [ -f "$src/$(basename "$src").toc" ] || { echo "$src is not an addon folder" >&2; exit 1; }
+  dest="$addons/$(basename "$src")"
+  if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+    echo "$dest exists and is not a symlink, leaving it alone" >&2
+    exit 1
+  fi
+  ln -sfn "$src" "$dest"
+  echo "$dest -> $src"
+done

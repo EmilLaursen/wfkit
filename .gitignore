@@ -1,1 +1,3 @@
 .projectile-cache.eld
+data/
+__pycache__/

@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gear</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --line: #2b2f37; --text: #d9dce1; --dim: #8b919c; --accent: #e0a040;
+  --q0: #9d9d9d; --q1: #ffffff; --q2: #1eff00; --q3: #3d8ef0; --q4: #b55cf0; --q5: #ff8000;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+.tabs button { background: none; border: 0; color: var(--dim); font-size: 14px; padding: 6px 10px; cursor: pointer;
+  border-bottom: 2px solid transparent; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.spacer { flex: 1; }
+label { display: inline-flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--dim); }
+label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+input, select, button.btn { background: #0f1114; color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+  padding: 5px 7px; font: inherit; font-size: 13px; }
+input[type=number] { width: 70px; }
+input.name { width: 170px; }
+button.btn { cursor: pointer; }
+button.btn.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; padding: 12px 16px;
+  border-bottom: 1px solid var(--line); }
+main { padding: 12px 16px 40px; }
+.status { color: var(--dim); font-size: 12px; margin: 6px 0 10px; }
+.error { color: #ff7070; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--dim); font-weight: 500; position: sticky; top: 0; background: var(--bg); cursor: pointer;
+  user-select: none; white-space: nowrap; }
+th.sorted::after { content: " v"; color: var(--accent); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.src { color: var(--dim); max-width: 360px; }
+td.stats { white-space: nowrap; }
+tr.alt td { border-bottom-color: transparent; }
+tr.alt td.first { color: transparent; }
+tr:hover td { background: #1a1d22; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+.q0 { color: var(--q0); } .q1 { color: var(--q1); } .q2 { color: var(--q2); } .q3 { color: var(--q3); }
+.q4 { color: var(--q4); } .q5 { color: var(--q5); }
+.tag { font-size: 11px; color: var(--dim); margin-left: 4px; }
+.gain { color: var(--accent); font-weight: 600; }
+.card { display: flex; gap: 24px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; }
+.card div { display: flex; flex-direction: column; font-size: 12px; color: var(--dim); }
+.card b { color: var(--text); font-size: 14px; font-weight: 500; }
+footer.credit { margin-top: 14px; font-size: 12px; color: var(--dim); }
+footer.credit a { color: var(--accent); }
+.legend { font-size: 12px; color: var(--dim); margin-top: 8px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gear</h1>
+  <div class="tabs">
+    <button data-tab="upgrades" class="on">Upgrades</button>
+    <button data-tab="items">Items</button>
+  </div>
+  <div class="spacer"></div>
+  <label>Character (Name-Surname)<input class="name" id="armory" placeholder="Name-Surname"></label>
+  <label>Region<select id="region"><option>eu</option><option>us</option></select></label>
+  <span class="status" id="ahStatus"></span>
+  <button class="btn" id="rescan">Rescan AH</button>
+</header>
+
+<section id="tab-upgrades">
+  <div class="controls">
+    <label>Role<select id="u-role"><option>cat</option><option>bear</option><option>heal</option><option>rogue</option></select></label>
+    <label>Stamina worth<input type="number" step="0.1" id="u-sta" placeholder="role default"></label>
+    <label>Levels ahead<input type="number" id="u-ahead" value="0" min="0"></label>
+    <label>Options per slot<input type="number" id="u-alts" value="3" min="1" max="10"></label>
+    <label>Prices<select id="u-price">
+      <option value="ah">show</option><option value="listed">buyable only</option><option value="">off</option>
+    </select></label>
+    <label>Max gold<input type="number" step="0.1" min="0" id="u-maxgold" placeholder="no cap"></label>
+    <label>BoP crafted<select id="u-craft">
+      <option value="mine">my professions</option><option value="all">all</option><option value="none">none</option>
+    </select></label>
+    <label class="check"><input type="checkbox" id="u-baseline" checked>use my real stats</label>
+    <label class="check"><input type="checkbox" id="u-refresh">refetch armory</label>
+    <button class="btn primary" id="u-go">Find upgrades</button>
+  </div>
+  <main>
+    <div class="status" id="u-status"></div>
+    <div class="card" id="u-card" hidden></div>
+    <table id="u-table" hidden>
+      <thead><tr>
+        <th class="num">gain</th><th>slot</th><th>equipped</th><th class="num">EP</th>
+        <th>upgrade</th><th class="num">EP</th><th class="num">gold</th><th class="num">req</th>
+        <th>stats</th><th>source</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="legend" id="u-legend" hidden>
+      ~ stats from Classic data, BoP binds when picked up. Gain is EP over what is equipped.
+      Links go to Umbral Market when the item is on the auction house, otherwise to Wowhead.
+    </div>
+    <footer class="credit" id="u-credit" hidden></footer>
+  </main>
+</section>
+
+<section id="tab-items" hidden>
+  <div class="controls">
+    <label>Role<select id="i-role"><option>cat</option><option>bear</option><option>heal</option><option>rogue</option></select></label>
+    <label>Slot<select id="i-slot"><option value="">any</option></select></label>
+    <label>Type<select id="i-subclass"><option value="">any</option></select></label>
+    <label>Quality<select id="i-quality">
+      <option value="">any</option><option value="2">uncommon</option><option value="3">rare</option>
+      <option value="4">epic</option>
+    </select></label>
+    <label>Level from<input type="number" id="i-lo" value="0"></label>
+    <label>to<input type="number" id="i-hi" value="30"></label>
+    <label>Your level<input type="number" id="i-level" placeholder="25"></label>
+    <label>Stamina worth<input type="number" step="0.1" id="i-sta" placeholder="role default"></label>
+    <label>Prices<select id="i-price">
+      <option value="ah">show</option><option value="listed">buyable only</option><option value="">off</option>
+    </select></label>
+    <label>Max gold<input type="number" step="0.1" min="0" id="i-maxgold" placeholder="no cap"></label>
+    <label>BoP crafted<select id="i-craft">
+      <option value="mine">my professions</option><option value="all">all</option><option value="none">none</option>
+    </select></label>
+    <label>Min EP<input type="number" step="0.1" id="i-minep" placeholder="0" title="below 1 means share of the best"></label>
+    <label>Rows<input type="number" id="i-limit" value="200"></label>
+    <label class="check"><input type="checkbox" id="i-onesfx" checked>best suffix only</label>
+    <label class="check"><input type="checkbox" id="i-char" checked>use my character</label>
+    <button class="btn primary" id="i-go">Search</button>
+  </div>
+  <main>
+    <div class="status" id="i-status"></div>
+    <table id="i-table" hidden>
+      <thead><tr></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="legend" id="i-legend" hidden>
+      ~ stats from Classic data, +fx has an equip or use effect that is not counted, BoP binds when picked up.
+      Click a column to sort.
+    </div>
+    <footer class="credit" id="i-credit" hidden></footer>
+  </main>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SHORT = { dps: "dps", strength: "str", agility: "agi", stamina: "sta", attack_power: "ap", crit: "crit",
+  hit: "hit", intellect: "int", spirit: "spi", mp5: "mp5", healing: "heal", spell_power: "sp", armor: "arm",
+  dodge: "dodge", defense: "def" };
+const SAVED = ["armory", "region", "u-role", "u-sta", "u-ahead", "u-alts", "u-price", "u-maxgold", "u-craft", "i-role", "i-slot",
+  "i-subclass", "i-quality", "i-lo", "i-hi", "i-level", "i-sta", "i-price", "i-maxgold", "i-craft", "i-minep", "i-limit"];
+let meta = null;
+let itemRows = [];
+let itemSort = { key: "ep", dir: -1 };
+let itemPrices = null;
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+function fmt(n, d = 1) { return n == null || n === "" ? "" : Number(n).toFixed(d); }
+function stats(v) {
+  return Object.entries(v || {}).map(([k, n]) => `${+Number(n).toFixed(2)} ${SHORT[k] || k}`).join(", ");
+}
+function itemLink(o, prices) {
+  const wowhead = typeof o.wowhead === "string" && o.wowhead.startsWith("https://") ? o.wowhead : null;
+  const url = o.gold && prices ? prices.item_url.replace("{id}", o.id) : wowhead;
+  const cls = `q${o.quality ?? 1}`;
+  const name = esc(o.name);
+  const link = url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener">${name}</a>` : `<span class="${cls}">${name}</span>`;
+  const tags = [o.estimated ? "~" : "", o.bop === true || o.bop === "BoP" ? "BoP" : ""].filter(Boolean).join(" ");
+  return link + (tags ? `<span class="tag">${tags}</span>` : "");
+}
+function credit(el, prices) {
+  if (!prices) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `Prices are the market value in auction house ${prices.house}, fetched ${esc(prices.fetched)}. ` +
+    `<a href="${prices.home}" target="_blank" rel="noopener">Data by Umbral Market</a>`;
+}
+function save() {
+  for (const id of SAVED) {
+    const el = $(id);
+    if (el) localStorage.setItem("dg-" + id, el.value);
+  }
+  localStorage.setItem("dg-u-baseline", $("u-baseline").checked ? "1" : "0");
+  localStorage.setItem("dg-i-char", $("i-char").checked ? "1" : "0");
+  localStorage.setItem("dg-i-onesfx", $("i-onesfx").checked ? "1" : "0");
+}
+function restore() {
+  for (const id of SAVED) {
+    const v = localStorage.getItem("dg-" + id);
+    if (v !== null && $(id)) $(id).value = v;
+  }
+  if (localStorage.getItem("dg-u-baseline") === "0") $("u-baseline").checked = false;
+  if (localStorage.getItem("dg-i-char") === "0") $("i-char").checked = false;
+  if (localStorage.getItem("dg-i-onesfx") === "0") $("i-onesfx").checked = false;
+}
+async function api(path, params, method = "GET") {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null));
+  const res = await fetch(`${path}?${q}`, { method });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+function priceParams(mode) {
+  return mode === "listed" ? { listed: "1" } : mode === "ah" ? { ah: "1" } : {};
+}
+
+async function loadMeta() {
+  meta = await api("/api/meta", {});
+  for (const s of meta.item_slots) $("i-slot").insertAdjacentHTML("beforeend", `<option>${esc(s)}</option>`);
+  for (const s of meta.subclasses) $("i-subclass").insertAdjacentHTML("beforeend", `<option>${esc(s)}</option>`);
+  showAh();
+}
+function showAh() {
+  const h = meta && meta.houses[0];
+  if (!h) { $("ahStatus").textContent = "no auction data"; return; }
+  const mins = Math.round((Date.now() / 1000 - h.fetched) / 60);
+  $("ahStatus").textContent = `AH ${h.region} ${h.ruleset} ${h.faction}, ${mins < 60 ? mins + " min" : Math.round(mins / 60) + " h"} old`;
+}
+
+async function rescan() {
+  $("rescan").disabled = true;
+  $("ahStatus").textContent = "scanning...";
+  try {
+    const r = await api("/api/rescan", {}, "POST");
+    meta = await api("/api/meta", {});
+    showAh();
+    if (!r.new) $("ahStatus").textContent += ", kept (under an hour old)";
+  } catch (e) {
+    $("ahStatus").innerHTML = `<span class="error">${esc(e.message)}</span>`;
+  } finally {
+    $("rescan").disabled = false;
+  }
+}
+
+async function findUpgrades() {
+  save();
+  const status = $("u-status");
+  if (!$("armory").value.trim()) { status.innerHTML = '<span class="error">Enter a character as Name-Surname</span>'; return; }
+  status.textContent = "loading...";
+  try {
+    const d = await api("/api/upgrades", {
+      armory: $("armory").value.trim(), region: $("region").value, role: $("u-role").value, sta: $("u-sta").value,
+      ahead: $("u-ahead").value, alternatives: $("u-alts").value, craft: $("u-craft").value,
+      "max-gold": $("u-maxgold").value,
+      baseline: $("u-baseline").checked ? "1" : "0", refresh: $("u-refresh").checked ? "1" : "",
+      ...priceParams($("u-price").value),
+    });
+    $("u-refresh").checked = false;
+    const c = d.character;
+    const b = d.baseline;
+    $("u-card").hidden = false;
+    $("u-card").innerHTML = [
+      ["Character", `<a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:var(--text)">${esc(c.name)} ${esc(c.surname)}</a>`],
+      ["Level", c.level], ["Faction", esc(c.faction)], ["Realm type", esc(c.ruleset)],
+      ["Professions", esc((c.professions || []).join(", ") || "none")],
+      ["Armory updated", esc((c.updated || "").replace("T", " ").replace("Z", " UTC"))],
+      ["Health", fmt(b.hp, 0)], ["Armor", fmt(b.armor, 0)], ["Damage (AP units)", fmt(b.total, 0)],
+      ["Stamina worth", fmt(b.sta, 2)],
+    ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join("");
+    const body = $("u-table").querySelector("tbody");
+    body.innerHTML = "";
+    for (const line of d.lines) {
+      const e = line.equipped;
+      const mine = e ? `${esc(e.name)}${e.unknown_suffix ? '<span class="tag">suffix not counted</span>' : ""}${e.missing ? '<span class="tag">not in db</span>' : ""}` : '<span class="tag">empty</span>';
+      const opts = line.options.length ? line.options : [null];
+      opts.forEach((o, n) => {
+        const tr = document.createElement("tr");
+        if (n > 0) tr.className = "alt";
+        const first = n === 0;
+        tr.innerHTML = o ? `
+          <td class="num ${first ? "gain" : ""}">${fmt(o.gain)}</td>
+          <td>${first ? esc(line.label) : ""}</td>
+          <td>${first ? mine : ""}</td>
+          <td class="num">${first ? fmt(line.have) : ""}</td>
+          <td>${itemLink(o, d.prices)}</td>
+          <td class="num">${fmt(o.ep)}</td>
+          <td class="num">${o.gold ? fmt(o.gold, 2) : ""}</td>
+          <td class="num">${o.level || ""}</td>
+          <td class="stats">${esc(stats(o.values))}</td>
+          <td class="src">${esc(o.source || "no known source, new in Forever")}</td>` : `
+          <td class="num">0.0</td><td>${esc(line.label)}</td><td>${mine}</td><td class="num">${fmt(line.have)}</td>
+          <td colspan="6" class="src">nothing better found</td>`;
+        body.appendChild(tr);
+      });
+    }
+    $("u-table").hidden = false;
+    $("u-legend").hidden = false;
+    credit($("u-credit"), d.prices);
+    const unknown = (c.unknown_stats || []).length ? ` Armory stats not counted: ${c.unknown_stats.join(", ")}.` : "";
+    status.textContent = `${d.lines.length} slots, EP in ${d.unit}, candidates up to level ${+d.level + +($("u-ahead").value || 0)}.${unknown}`;
+  } catch (e) {
+    status.innerHTML = `<span class="error">${esc(e.message)}</span>`;
+  }
+}
+
+const ITEM_COLUMNS = [
+  { key: "ep", label: "EP", num: true, show: (r) => fmt(r.ep) },
+  { key: "per_req", label: "EP/req", num: true, show: (r) => fmt(r.per_req, 2) },
+  { key: "gold", label: "gold", num: true, price: true, show: (r) => r.gold ? fmt(r.gold, 2) : "" },
+  { key: "per_gold", label: "EP/g", num: true, price: true, show: (r) => r.per_gold ? fmt(r.per_gold) : "" },
+  { key: "off", label: "dmg", num: true, show: (r) => fmt(r.off) },
+  { key: "def", label: "surv", num: true, show: (r) => fmt(r.def) },
+  { key: "level", label: "req", num: true, show: (r) => esc(r.req) },
+  { key: "name", label: "item", show: (r) => itemLink(r, itemPrices) + (r.effects ? '<span class="tag">+fx</span>' : "") },
+  { key: "subclass", label: "type", show: (r) => esc(r.subclass) },
+  { key: "slot", label: "slot", show: (r) => esc(r.slot) },
+  { key: "stats", label: "stats", show: (r) => esc(stats(r.values)), cls: "stats" },
+  { key: "source", label: "source", show: (r) => esc(r.source), cls: "src" },
+];
+
+function renderItems() {
+  const cols = ITEM_COLUMNS.filter((c) => !c.price || itemPrices);
+  const head = $("i-table").querySelector("thead tr");
+  head.innerHTML = cols.map((c) =>
+    `<th data-key="${c.key}" class="${c.num ? "num" : ""} ${itemSort.key === c.key ? "sorted" : ""}">${c.label}</th>`).join("");
+  head.querySelectorAll("th").forEach((th) => th.onclick = () => {
+    const key = th.dataset.key;
+    itemSort = { key, dir: itemSort.key === key ? -itemSort.dir : (ITEM_COLUMNS.find((c) => c.key === key).num ? -1 : 1) };
+    renderItems();
+  });
+  const rows = [...itemRows].sort((a, b) => {
+    const x = a[itemSort.key], y = b[itemSort.key];
+    if (x == null || x === "") return 1;
+    if (y == null || y === "") return -1;
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * itemSort.dir;
+  });
+  $("i-table").querySelector("tbody").innerHTML = rows.map((r) =>
+    `<tr>${cols.map((c) => `<td class="${c.num ? "num" : ""} ${c.cls || ""}">${c.show(r)}</td>`).join("")}</tr>`).join("");
+}
+
+async function searchItems() {
+  save();
+  const status = $("i-status");
+  status.textContent = "loading...";
+  const useChar = $("i-char").checked && $("armory").value.trim();
+  try {
+    const d = await api("/api/items", {
+      role: $("i-role").value, slot: $("i-slot").value, subclass: $("i-subclass").value, quality: $("i-quality").value,
+      req: `${$("i-lo").value || 0}-${$("i-hi").value || 60}`, level: $("i-level").value, sta: $("i-sta").value,
+      craft: $("i-craft").value, "one-suffix": $("i-onesfx").checked ? "1" : "", "min-ep": $("i-minep").value, "max-gold": $("i-maxgold").value, limit: $("i-limit").value,
+      armory: useChar ? $("armory").value.trim() : "", region: $("region").value, use_char: useChar ? "1" : "",
+      ...priceParams($("i-price").value),
+    });
+    itemRows = d.rows;
+    itemPrices = d.prices;
+    itemSort = { key: "ep", dir: -1 };
+    renderItems();
+    $("i-table").hidden = false;
+    $("i-legend").hidden = false;
+    credit($("i-credit"), d.prices);
+    const w = Object.entries(d.weights).map(([k, v]) => `${SHORT[k] || k} ${fmt(v, 2)}`).join(", ");
+    status.textContent = `${d.rows.length} of ${d.total} items, level ${d.level}, EP in ${d.unit}. Weights: ${w}. Stamina worth ${fmt(d.sta, 2)}.`;
+  } catch (e) {
+    status.innerHTML = `<span class="error">${esc(e.message)}</span>`;
+  }
+}
+
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  for (const t of ["upgrades", "items"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  localStorage.setItem("dg-tab", b.dataset.tab);
+});
+$("rescan").onclick = rescan;
+$("u-go").onclick = findUpgrades;
+$("i-go").onclick = searchItems;
+for (const id of ["armory", "i-lo", "i-hi", "i-level", "i-sta", "i-minep", "i-limit", "u-sta", "u-ahead", "u-alts", "u-maxgold", "i-maxgold"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    $("tab-items").hidden ? findUpgrades() : searchItems();
+  });
+}
+
+loadMeta().then(() => {
+  restore();
+  const tab = localStorage.getItem("dg-tab");
+  if (tab) document.querySelector(`.tabs button[data-tab="${tab}"]`)?.click();
+  if ($("armory").value && $("tab-items").hidden) findUpgrades();
+}).catch((e) => { $("ahStatus").innerHTML = `<span class="error">${esc(e.message)}</span>`; });
+</script>
+</body>
+</html>

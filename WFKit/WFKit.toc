@@ -1,14 +1,16 @@
 ## Interface: 16001
 ## Title: WFKit
 ## Notes: Game setup as version controlled text: macros, key bindings, CVars, snapshots, auras.
-## Version: 0.3.0
+## Version: 0.4.0
 ## SavedVariables: WFKitDB
 
 Core.lua
 MacroSync.lua
 Callers.lua
 BindSync.lua
+BarSync.lua
 CVarSync.lua
 Snapshot.lua
 AuraInbox.lua
+SecretProbe.lua
 Api.lua

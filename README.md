@@ -6,10 +6,14 @@ You write Lua data files, WFKit applies them in game, and it writes snapshots of
 ## Features
 
 - Macros: create, update and retire macros from definitions. Bodies can be functions, for example to pick the highest healthstone rank you know. Macros re-sync when spells or the group change, and wait for combat to end.
-- Key bindings and CVars applied at login.
-- Callers window (/wf callers): pick group members in order, and the Assist and FocusCall macros follow their targets, re-targeted automatically when raid positions change.
+- Key bindings and action bars as code, per character, with three way sync: WFKit applies config changes, keeps changes you make in game and reports them, and never silently overwrites either side. tools/binds.py pulls the game state into a Lua file and compares config, game and what WFKit last applied.
+- CVars applied at login.
+- Callers window (/wf callers): pick group members in order, and the CallAssist and CallFocus account macros follow their targets, re-targeted automatically when raid positions change.
+- Edit protection: WFKit keeps in-game edits to macros it wrote and says so, /wf macros force overwrites them. Macros move between account and character scope when their definition changes scope.
+- Modifier swap: WFKit.SwapModifiers(true) swaps mod:shift and mod:ctrl in every macro WFKit writes, for keyboards where Ctrl is the easier modifier.
 - Snapshots: character, spellbook, pet, talents, gear, bags, macros, bindings, action bars, quests and group names are saved to WFKitDB.
 - Aura inbox: hand ForeverAuras (WeakAuras) aura tables to its import dialog.
+- Secret probe (/wf probe): logs when the game hides aura and cooldown data from addons (Forever makes them secret in combat) to WFKitDB.probe.
 
 ## Your own setup
 
@@ -35,11 +39,31 @@ with Macros.lua like:
     WFKit.Smart { name = "Corruption", spell = "Corruption", perChar = true }
     WFKit.Retire { "OldMacro" }
     WFKit.Bind { ["SHIFT-4"] = false }
+    WFKit.Bind({ Q = "ACTIONBUTTON6" }, { char = "Name" })
+    WFKit.Bars({ [1] = "spell:Auto Attack", [4] = "macro:Rejuv", [5] = false }, { char = "Name" })
+    WFKit.Bars(WFKit.AllForms { [3] = "macro:Smash" }, { class = "DRUID" })
     WFKit.CVar { statusText = true, statusTextDisplay = "NUMERIC" }
 
 ## Commands
 
-/wf lists them: macros, binds, cvars, callers, snap, auras.
+/wf lists them: macros, binds, bars, cvars, callers, snap, auras, probe.
+
+## Key bindings and action bars
+
+Bind and Bars take a map and optional scope: none for everyone, { class = "DRUID" } or { char = "Name" }. The most specific scope wins per key or slot. Bars specs are "macro:Name", "spell:Name", "item:id" or false for empty. AllForms copies slots 1 to 12 onto the druid Cat, Prowl and Bear bars (73, 85 and 97 onwards), so a key does the right thing whichever bar the game shows.
+
+WFKit uses the character binding set and remembers per character what it last applied. At login, and with /wf binds or /wf bars:
+
+- config changed, game unchanged: applied.
+- game changed, config unchanged: kept, and reported as changed in game.
+- both changed, or set in game before WFKit managed it: kept and reported. /wf binds force or /wf bars force applies the config.
+
+Snapshots refresh when bindings or bars change, and reach disk on /reload or logout. On the host:
+
+    tools/binds.py pull Name WFKitConfig/Chars/Name.lua --toc WFKitConfig/WFKitConfig.toc
+    tools/binds.py status Name WFKitConfig
+
+pull writes the character's current bindings and bars as a Lua file to review with git diff. status lists every key and slot where config and game differ and what WFKit will do.
 
 ## Tools
 

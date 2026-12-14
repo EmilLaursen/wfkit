@@ -246,7 +246,8 @@ local function actionBars()
   for slot = 1, 180 do
     local kind, id, sub = GetActionInfo(slot)
     if kind then
-      out[#out + 1] = { slot = slot, kind = kind, id = id, sub = nonEmpty(sub), text = nonEmpty(GetActionText(slot)) }
+      out[#out + 1] = { slot = slot, kind = kind, id = id, sub = nonEmpty(sub), text = nonEmpty(GetActionText(slot)),
+        spec = ns.ActionSpec and ns.ActionSpec(slot) or nil }
     end
   end
   return out
@@ -342,6 +343,8 @@ frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("SPELLS_CHANGED")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+frame:RegisterEvent("UPDATE_BINDINGS")
+frame:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
 frame:SetScript("OnEvent", function(_, event, isLogin, isReload)
   if event == "PLAYER_ENTERING_WORLD" then
     if isLogin or isReload then
@@ -349,6 +352,8 @@ frame:SetScript("OnEvent", function(_, event, isLogin, isReload)
     end
   elseif event == "PLAYER_LEVEL_UP" then
     takeSoon(2, true)
+  elseif event == "UPDATE_BINDINGS" or event == "ACTIONBAR_SLOT_CHANGED" then
+    takeSoon(5, true)
   else
     takeSoon(3, false)
   end

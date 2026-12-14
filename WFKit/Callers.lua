@@ -39,19 +39,19 @@ local function unitFor(name)
   end
 end
 
-local function clauses()
+local function clauses(prefix)
   local out = {}
   for _, name in ipairs(callers()) do
     local unit = unitFor(name)
     if unit then
-      out[#out + 1] = ("[@%starget,harm,nodead] %starget"):format(unit, unit)
+      out[#out + 1] = ("[%s@%starget,harm,nodead] %starget"):format(prefix, unit, unit)
     end
   end
   return out
 end
 
-local function fit(build)
-  local list = clauses()
+local function fit(prefix, build)
+  local list = clauses(prefix)
   while true do
     local body = build(list)
     if #body <= MAX_BODY or #list == 0 then
@@ -61,12 +61,13 @@ local function fit(build)
   end
 end
 
+ns.Retire { "FocusCall" }
+
 ns.Add {
-  name = "Assist",
-  perChar = true,
+  name = "CallAssist",
   icon = "Ability_Hunter_SniperShot",
   body = function()
-    return fit(function(list)
+    return fit("", function(list)
       local lines = {}
       if #list > 0 then
         lines[#lines + 1] = "/target " .. table.concat(list, "; ")
@@ -78,17 +79,21 @@ ns.Add {
 }
 
 ns.Add {
-  name = "FocusCall",
-  perChar = true,
+  name = "CallFocus",
   icon = "Ability_Hunter_MarkedForDeath",
   body = function()
-    return fit(function(list)
-      local all = {}
-      for i, clause in ipairs(list) do
-        all[i] = clause
+    return fit("nomod,", function(list)
+      local all = { "[nomod,@mouseover,exists,nodead] mouseover" }
+      for _, clause in ipairs(list) do
+        all[#all + 1] = clause
       end
-      all[#all + 1] = "[harm,nodead]"
-      return "/focus " .. table.concat(all, "; ")
+      all[#all + 1] = "[nomod]"
+      return table.concat({
+        "/clearfocus [mod:shift]",
+        "/target [mod:ctrl] focus",
+        "/focus " .. table.concat(all, "; "),
+        "/tm [nomod,@focus,exists] !5",
+      }, "\n")
     end)
   end,
 }
@@ -238,7 +243,7 @@ local function build()
 
   local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   hint:SetPoint("BOTTOMLEFT", 14, 16)
-  hint:SetText("Apply updates the Assist and FocusCall macros")
+  hint:SetText("Apply updates the CallAssist and CallFocus macros")
 
   f:Hide()
   f:SetScript("OnShow", refresh)
@@ -247,7 +252,7 @@ local function build()
   return f
 end
 
-ns.Command("callers", "pick the players whose targets Assist and FocusCall follow", function()
+ns.Command("callers", "pick the players whose targets CallAssist and CallFocus follow", function()
   window = window or build()
   window:SetShown(not window:IsShown())
   refresh()

@@ -1,10 +1,12 @@
 import argparse
 import re
 import sqlite3
+import statistics
 import sys
 import time
 from pathlib import Path
 
+import wowhead
 from suffix import Suffixes
 
 DB = Path(__file__).resolve().parent.parent / "data" / "wow_forever.db"
@@ -13,6 +15,9 @@ CREDIT = "Data by Umbral Market, https://umbralmarket.com/forever"
 ITEM_URL = "https://umbralmarket.com/forever/item/{id}"
 
 AP_PER_DPS = 14.0
+CAT_WEAPON_SHARE = 0.7
+HIT_CAP = {"cat": 8.0, "bear": 8.0}
+PVP_HIT_CAP = 5.0
 STR_AP = 2.0
 AGI_AP = 1.0
 AGI_PER_CRIT = 20.0
@@ -22,7 +27,8 @@ CRIT_RATING = 14.0
 DODGE_RATING = 12.0
 DEFENSE_AVOID = 0.12
 HIT_RATING = 10.0
-HP_PER_STA = 10.0
+HP_PER_STA = 15.0
+HP_UNIT = 10.0
 MANA_PER_INT = 15.0
 INT_PER_SPELL_CRIT = 60.0
 SPELL_CRIT_BONUS = 0.5
@@ -55,11 +61,11 @@ def survival(a, armor_mult, agi_per_dodge=AGI_PER_DODGE):
     armor = a.armor or 25.0 * a.level * armor_mult
     k = 400.0 + 85.0 * a.level
     p = a.physical
-    sta_eh = HP_PER_STA * (p * (armor + k) / k + (1 - p))
+    sta_eh = HP_UNIT * (p * (armor + k) / k + (1 - p))
     armor_sta = p * hp / k / sta_eh
     dodge_sta = p * hp * (armor + k) / k / 100.0 / sta_eh
     return {
-        "stamina": 1.0,
+        "stamina": HP_PER_STA / HP_UNIT,
         "armor": armor_sta * armor_mult,
         "bonus_armor": armor_sta,
         "agility": dodge_sta / agi_per_dodge + AGI_ARMOR * armor_sta,
@@ -68,11 +74,11 @@ def survival(a, armor_mult, agi_per_dodge=AGI_PER_DODGE):
     }
 
 
-def melee(a, agi_ap):
+def melee(a, agi_ap, weapon_share=1.0):
     pct = (a.total or 21.0 * a.level) / 100.0
     return {
         "intellect": a.int,
-        "dps": AP_PER_DPS,
+        "dps": AP_PER_DPS * weapon_share,
         "attack_power": 1.0,
         "strength": STR_AP,
         "agility": agi_ap + pct / AGI_PER_CRIT,
@@ -132,14 +138,29 @@ def healer(a):
 
 def weights(a):
     if a.role == "cat":
-        return melee(a, AGI_AP), survival(a, 1.0), "AP"
+        return melee(a, AGI_AP, a.weapon_share), survival(a, 1.0), "AP"
     if a.role == "rogue":
         return rogue(a), survival(a, 1.0, ROGUE_AGI_PER_DODGE), "AP"
     if a.role == "bear":
         mult = DIRE_BEAR_ARMOR if a.level >= 40 else BEAR_ARMOR
         return melee(a, 0.0), survival(a, mult), "AP"
     off, casts = healer(a)
-    return off, {"stamina": 1.0}, "+healing"
+    return off, {"stamina": HP_PER_STA / HP_UNIT}, "+healing"
+
+
+def hit_cap(a):
+    if getattr(a, "hit_cap", None) is not None:
+        return a.hit_cap
+    if a.role not in HIT_CAP:
+        return None
+    return PVP_HIT_CAP if getattr(a, "pvp", False) else HIT_CAP[a.role]
+
+
+def hit_room(a, gear_hit=0.0):
+    cap = hit_cap(a)
+    if cap is None:
+        return None
+    return max(0.0, (cap - (getattr(a, "base_hit", 0) or 0)) * HIT_RATING - gear_hit)
 
 
 def parser(description="Item value for a druid (cat, bear, healer) or a rogue"):
@@ -152,10 +173,15 @@ def parser(description="Item value for a druid (cat, bear, healer) or a rogue"):
     p.add_argument("--no-hint", action="store_true", help="do not include req 0 items whose level hint is in range")
     p.add_argument("--no-bop-crafted", action="store_true", help="hide BoP crafted items, they need the profession")
     p.add_argument("--level", type=float, help="your level, sets the baselines, default 25")
-    p.add_argument("--sta", type=float, help="value of one stamina in the role's unit, cat 1, bear 3, heal 0.3")
+    p.add_argument("--sta", type=float, help="value of 10 health in the role's unit, cat 1, bear 3, heal 0.3, one stamina gives 15 health")
     p.add_argument("--int", type=float, default=0.2, help="cat and bear: AP one intellect is worth, mana for shifting")
     p.add_argument("--physical", type=float, help="share of incoming damage that is physical")
     p.add_argument("--total", type=float, help="melee: total damage in AP units, default 21 x level")
+    p.add_argument("--weapon-share", type=float, default=CAT_WEAPON_SHARE,
+                   help="cat: share of damage that scales with weapon DPS (auto attacks, Claw, Shred), default 0.7")
+    p.add_argument("--pvp", action="store_true", help="cat and bear: hit cap 5%% instead of 8%%")
+    p.add_argument("--hit-cap", type=float, help="hit cap in percent, hit above it is worth nothing, cat and bear default 8")
+    p.add_argument("--base-hit", type=float, default=0, help="hit in percent from talents, counts toward the cap")
     p.add_argument("--hp", type=float, help="your health, default 35 x level")
     p.add_argument("--armor", type=float, help="your armor, default 25 x level, times the bear multiplier")
     p.add_argument("--fight", type=float, default=180, help="heal: seconds between drinks")
@@ -174,6 +200,10 @@ def parser(description="Item value for a druid (cat, bear, healer) or a rogue"):
     p.add_argument("--ah", action="store_true", help="show auction house prices from tools/ah.py")
     p.add_argument("--listed", action="store_true", help="only items listed on the auction house, implies --ah")
     p.add_argument("--house", type=int, help="auction house id, default the last one fetched")
+    p.add_argument("--days", type=int, default=0,
+                   help="price as the median daily market value of the last 7 or 30 days instead of the current listing")
+    p.add_argument("--no-wowhead", action="store_true",
+                   help="do not look up the Forever tooltip on Wowhead for Classic estimates in the result")
     p.add_argument("--db", type=Path, default=DB)
     return p
 
@@ -222,14 +252,16 @@ def with_suffix(r, extra):
     return v
 
 
-def score(v, off, dfn, sta):
+def score(v, off, dfn, sta, room=None):
+    if room is not None and v.get("hit", 0) > room:
+        v = dict(v, hit=room)
     o = sum(w * v.get(c, 0) for c, w in off.items())
     d = sum(w * v.get(c, 0) for c, w in dfn.items()) * sta
     return o, d
 
 
-def scored_entry(r, v, off, dfn, sta, gold, suffix, short):
-    o, d = score(v, off, dfn, sta)
+def scored_entry(r, v, off, dfn, sta, gold, suffix, short, room=None):
+    o, d = score(v, off, dfn, sta, room)
     if o + d <= 0:
         return None
     level = max(r["required_level"] or 0, r["level_hint"] or 0, 1)
@@ -244,7 +276,7 @@ def scored_entry(r, v, off, dfn, sta, gold, suffix, short):
         "def": d,
         "req": str(r["required_level"]) if (r["required_level"] or 0) >= (r["level_hint"] or 0)
                else f"{r['required_level']}({r['level_hint']})",
-        "name": name + (" ~" if r["estimated"] else "") + (" +fx" if r["effects"] else ""),
+        "name": name + (" +fx" if r["effects"] else ""),
         "bop": "BoP" if r["bonding"] == "Binds when picked up" else "",
         "stats": " ".join(f"{v[c]:g}{s}" for c, s in short.items() if v.get(c)),
         "source": r["source_summary"] or "",
@@ -254,6 +286,7 @@ def scored_entry(r, v, off, dfn, sta, gold, suffix, short):
         "level": level,
         "wowhead": r["wowhead"],
         "estimated": bool(r["estimated"]),
+        "corrected": bool(r["corrected"]) if "corrected" in r.keys() else False,
         "effects": r["effects"] or "",
         "values": {k: v[k] for k in SHORT if v.get(k)},
     }
@@ -309,6 +342,47 @@ def need_db(path):
                          f"  curl -Lo {path} https://gblaku.github.io/wow-forever-kb/wow_forever.db")
 
 
+CORRECTIONS = {}
+
+
+def corrections():
+    if "c" not in CORRECTIONS:
+        CORRECTIONS["c"] = wowhead.Corrections()
+    return CORRECTIONS["c"]
+
+
+def corrected(r, corr):
+    if not r["estimated"] or corr is None:
+        return r
+    data = corr.get(r["id"])
+    if not data:
+        return r
+    d = dict(zip(r.keys(), r))
+    for c in STAT_COLUMNS:
+        d[c] = data["stats"].get(c, 0)
+    d["item_level"] = data.get("item_level") or d["item_level"]
+    if data.get("required_level") is not None:
+        d["required_level"] = data["required_level"]
+    d["effects"] = " | ".join(data.get("effects") or [])
+    d["estimated"] = 0
+    d["corrected"] = 1
+    return d
+
+
+def in_range(r, lo, hi):
+    if "corrected" not in r.keys():
+        return True
+    return lo <= (r["required_level"] or 0) <= hi
+
+
+def look_up(a, shown):
+    if getattr(a, "no_wowhead", False):
+        return 0
+    corr = corrections()
+    need = list(dict.fromkeys(s["id"] for s in shown if s.get("estimated") and not corr.fresh(s["id"])))
+    return corr.fetch(need) if need else 0
+
+
 def rank(a, prices=None, sfx=None):
     need_db(a.db)
     off, dfn, unit = weights(a)
@@ -318,11 +392,21 @@ def rank(a, prices=None, sfx=None):
     con.row_factory = sqlite3.Row
     rows = con.execute(f"{SELECT} where {' and '.join(where)}", args).fetchall()
     if prices is None:
-        prices = load_prices(a.house) if a.ah or a.listed else {}
+        prices = load_prices(a.house, a.days) if a.ah or a.listed else {}
     if sfx is None:
         sfx = Suffixes(a.db)
     professions = getattr(a, "professions", None)
+    room = hit_room(a)
+    corr = None if getattr(a, "no_wowhead", False) else corrections()
+    for _ in range(4):
+        fixed = [c for c in (corrected(r, corr) for r in rows) if in_range(c, lo, hi)]
+        scored = score_rows(a, fixed, prices, sfx, professions, off, dfn, room)
+        if not look_up(a, scored[:a.limit]):
+            break
+    return scored, off, dfn, unit, prices
 
+
+def score_rows(a, rows, prices, sfx, professions, off, dfn, room):
     scored = []
     for r in rows:
         if not usable_craft(r, professions):
@@ -333,7 +417,7 @@ def rank(a, prices=None, sfx=None):
                 continue
             v = with_suffix(r, sfx.stats(bonuses, r["item_level"], r["quality"], r["inventory_type"])) if bonuses else base_stats(r)
             v = weapon_hand(v, r["slot"], a.role)
-            entry = scored_entry(r, v, off, dfn, a.sta, gold, suffix, SHORT)
+            entry = scored_entry(r, v, off, dfn, a.sta, gold, suffix, SHORT, room)
             if not entry:
                 continue
             if a.one_suffix:
@@ -347,7 +431,7 @@ def rank(a, prices=None, sfx=None):
         scored = [s for s in scored if s["ep"] >= floor]
     key = {"ep": "ep", "per-req": "per_req", "per-gold": "per_gold"}[a.sort]
     scored.sort(key=lambda s: -(s[key] or 0))
-    return scored, off, dfn, unit, prices
+    return scored
 
 
 def main():
@@ -357,12 +441,15 @@ def main():
 
     print(f"{a.role}, values in {unit}: " + ", ".join(f"{c} {w:.2f}" for c, w in off.items())
           + f" | survival x {a.sta:g}: " + ", ".join(f"{c} {w:.3f}" for c, w in dfn.items()))
+    if hit_cap(a) is not None:
+        print(f"hit counts up to the {hit_cap(a):g}% cap" + (f", {a.base_hit:g}% from talents" if a.base_hit else ""))
     head = "heal" if a.role == "heal" else "dmg"
     money = f" {'gold':>8} {'EP/g':>7}" if prices else ""
     print(f"{'EP':>6} {'EP/req':>6}{money} {head:>6} {'surv':>5}  {'req':<6} {'item':<32} {'bind':<4} {'stats':<34} source")
     tty = sys.stdout.isatty()
     for s in scored[:a.limit]:
-        name = f"{s['name'][:32]:<32}"
+        shown = s["name"] + (" (est)" if s["estimated"] else "")
+        name = f"{shown[:32]:<32}"
         url = ITEM_URL.format(id=s["id"])
         if prices and tty:
             name = f"\033]8;;{url}\033\\{name}\033]8;;\033\\"
@@ -372,12 +459,21 @@ def main():
         tail = f" {url}" if prices and not tty else ""
         print(f"{s['ep']:6.1f} {s['per_req']:6.2f}{cost} {s['off']:6.1f} {s['def']:5.1f}  {s['req']:<6} {name}"
               f" {s['bop']:<4} {s['stats'][:34]:<34} {s['source'][:55]}{tail}")
-    print("~ Classic stats, +fx has an equip or use effect not counted")
+    print("(est) Classic estimate, Forever stats not known yet. +fx has an equip or use effect not counted")
     if prices:
-        print(f"gold is the market value in house {prices.house}, fetched {prices.age}. {CREDIT}")
+        span = f"{prices.days} day median market value" if prices.days else "market value"
+        print(f"gold is the {span} in house {prices.house}, fetched {prices.age}. {CREDIT}")
 
 
-def load_prices(house):
+def history(con, house, days):
+    since = time.time() - days * 86400
+    series = {}
+    for i, m in con.execute("select id, mkt from hist where house = ? and day >= ? and mkt > 0", (house, since)):
+        series.setdefault(i, []).append(m)
+    return {i: statistics.median(v) / 10000.0 for i, v in series.items()}
+
+
+def load_prices(house, days=0):
     if not AH_DB.exists():
         raise SystemExit("no auction data yet, run tools/ah.py first")
     con = sqlite3.connect(AH_DB)
@@ -397,6 +493,9 @@ def load_prices(house):
             out.variants.setdefault(i, []).append((bkey, suffix, price / 10000.0))
         else:
             out[i] = price / 10000.0
+    if days:
+        out.update(history(con, house, days))
+    out.days = days
     out.house = house
     out.age = time.strftime("%Y-%m-%d %H:%M", time.localtime(fetched[0]))
     return out

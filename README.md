@@ -86,14 +86,18 @@ Item data comes from the wow-forever-kb project. Download its database once:
 
 The first run also downloads a few game client tables from wago.tools into data/client. They describe random suffixes ("of the Tiger"), so every suffix an item can roll gets its real stats.
 
-- tools/ah.py: fetches one whole auction house from the Umbral Market API, at most once an hour. Default EU PvP Alliance, see --help.
+- tools/itemdb.py: downloads the item database again when the local copy is over 20 hours old. tools/site.py runs it at start.
+- tools/ah.py: fetches one whole auction house from the Umbral Market API, at most once an hour, with the daily price history of the house and, once a day, every profession recipe. Default EU PvP Alliance, see --help. ep.py, upgrades.py and the web page can price items by the median daily market value of the last 7 or 30 days (--days).
+- tools/craft.py: profit of every recipe of a profession, from auction prices or the vendor price of a reagent. --fish lists fish prices and only the recipes that use fish, for example tools/craft.py --fish --days 7.
 - tools/ep.py: lists items with their value (EP) in attack power or +healing units, filtered by slot, type, level and price. For example tools/ep.py --role cat --slot Head --req 18-33 --level 32 --one-suffix --ah.
 - tools/upgrades.py: ranks a character's equipped items by how much the best available item would gain. --armory Name-Surname reads the character from the public Blizzard armory page, otherwise it reads the latest WFKit snapshot.
 - tools/site.py: a local web page at http://127.0.0.1:8765/ with the same views, sortable tables and an auction house rescan button.
 
+Some items in the item database carry Classic stats as an estimate, because the Forever client still hides them. When such an item shows up in a result or upgrade list, the tools fetch its Forever tooltip from Wowhead once (nether.wowhead.com, about two requests a second, cached for a week in data/wowhead.db) and use those stats instead. Items not checked yet are marked (est) in the terminal and grey with "Classic estimate" on the web page. --no-wowhead turns the lookup off.
+
 The armory reader parses the character data embedded in the armory web page. It is not an official API and can break when Blizzard changes the page.
 
-The stat weights use Classic values where Forever is unconfirmed: 14 crit rating, 10 hit rating and 12 dodge rating per percent, 2 AP per strength for cat, 29 agility per percent crit for rogues and 15 mana per intellect. The constants sit at the top of tools/ep.py.
+The stat weights use Classic values where Forever is unconfirmed: 14 crit rating, 10 hit rating and 12 dodge rating per percent, 2 AP per strength for cat, 29 agility per percent crit for rogues and 15 mana per intellect. Forever values: 15 health per stamina, 1 weapon DPS is worth 14 AP but only for auto attacks, Claw and Shred, so cat counts weapon DPS at 70% of that (--weapon-share). Hit counts up to a cap for cat and bear, 8% in PvE and 5% with --pvp, and upgrades.py subtracts the hit already on the other equipped items. --base-hit adds hit from talents. The constants sit at the top of tools/ep.py.
 
 Auction prices are by Umbral Market. Their terms ask for a visible "Data by Umbral Market" link to https://umbralmarket.com/forever wherever prices are shown, item names linked to their Umbral item pages, and that the data is not resold or republished as a price feed. The tools do the first two. Keep that in mind before sharing output.
 

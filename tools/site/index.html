@@ -47,6 +47,8 @@ a:hover { text-decoration: underline; }
 .q0 { color: var(--q0); } .q1 { color: var(--q1); } .q2 { color: var(--q2); } .q3 { color: var(--q3); }
 .q4 { color: var(--q4); } .q5 { color: var(--q5); }
 .tag { font-size: 11px; color: var(--dim); margin-left: 4px; }
+td a.est, td span.est { color: var(--dim); font-style: italic; }
+.tag.est { color: var(--dim); border: 1px solid var(--dim); border-radius: 3px; padding: 0 3px; font-style: normal; }
 .gain { color: var(--accent); font-weight: 600; }
 .card { display: flex; gap: 24px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line);
   border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; }
@@ -75,12 +77,15 @@ footer.credit a { color: var(--accent); }
 <section id="tab-upgrades">
   <div class="controls">
     <label>Role<select id="u-role"><option>cat</option><option>bear</option><option>heal</option><option>rogue</option></select></label>
-    <label>Stamina worth<input type="number" step="0.1" id="u-sta" placeholder="role default"></label>
+    <label>10 health worth<input type="number" step="0.1" id="u-sta" placeholder="role default"></label>
+    <label>Hit cap<select id="u-pvp"><option value="">PvE 8%</option><option value="1">PvP 5%</option></select></label>
+    <label>Talent hit %<input type="number" step="1" min="0" id="u-basehit" placeholder="0"></label>
     <label>Levels ahead<input type="number" id="u-ahead" value="0" min="0"></label>
     <label>Options per slot<input type="number" id="u-alts" value="3" min="1" max="10"></label>
     <label>Prices<select id="u-price">
       <option value="ah">show</option><option value="listed">buyable only</option><option value="">off</option>
     </select></label>
+    <label>Price basis<select id="u-days"><option value="0">now</option><option value="7">7 day median</option><option value="30">30 day median</option></select></label>
     <label>Max gold<input type="number" step="0.1" min="0" id="u-maxgold" placeholder="no cap"></label>
     <label>BoP crafted<select id="u-craft">
       <option value="mine">my professions</option><option value="all">all</option><option value="none">none</option>
@@ -101,7 +106,7 @@ footer.credit a { color: var(--accent); }
       <tbody></tbody>
     </table>
     <div class="legend" id="u-legend" hidden>
-      ~ stats from Classic data, BoP binds when picked up. Gain is EP over what is equipped.
+      Grey items marked Classic estimate have no known Forever stats yet, so their EP can be wrong. They are checked against the Forever tooltip on Wowhead when they are shown. BoP binds when picked up. Gain is EP over what is equipped.
       Links go to Umbral Market when the item is on the auction house, otherwise to Wowhead.
     </div>
     <footer class="credit" id="u-credit" hidden></footer>
@@ -120,10 +125,13 @@ footer.credit a { color: var(--accent); }
     <label>Level from<input type="number" id="i-lo" value="0"></label>
     <label>to<input type="number" id="i-hi" value="30"></label>
     <label>Your level<input type="number" id="i-level" placeholder="25"></label>
-    <label>Stamina worth<input type="number" step="0.1" id="i-sta" placeholder="role default"></label>
+    <label>10 health worth<input type="number" step="0.1" id="i-sta" placeholder="role default"></label>
+    <label>Hit cap<select id="i-pvp"><option value="">PvE 8%</option><option value="1">PvP 5%</option></select></label>
+    <label>Talent hit %<input type="number" step="1" min="0" id="i-basehit" placeholder="0"></label>
     <label>Prices<select id="i-price">
       <option value="ah">show</option><option value="listed">buyable only</option><option value="">off</option>
     </select></label>
+    <label>Price basis<select id="i-days"><option value="0">now</option><option value="7">7 day median</option><option value="30">30 day median</option></select></label>
     <label>Max gold<input type="number" step="0.1" min="0" id="i-maxgold" placeholder="no cap"></label>
     <label>BoP crafted<select id="i-craft">
       <option value="mine">my professions</option><option value="all">all</option><option value="none">none</option>
@@ -141,7 +149,7 @@ footer.credit a { color: var(--accent); }
       <tbody></tbody>
     </table>
     <div class="legend" id="i-legend" hidden>
-      ~ stats from Classic data, +fx has an equip or use effect that is not counted, BoP binds when picked up.
+      Grey items marked Classic estimate have no known Forever stats yet, so their EP can be wrong. +fx has an equip or use effect that is not counted, BoP binds when picked up.
       Click a column to sort.
     </div>
     <footer class="credit" id="i-credit" hidden></footer>
@@ -153,7 +161,7 @@ const $ = (id) => document.getElementById(id);
 const SHORT = { dps: "dps", strength: "str", agility: "agi", stamina: "sta", attack_power: "ap", crit: "crit",
   hit: "hit", intellect: "int", spirit: "spi", mp5: "mp5", healing: "heal", spell_power: "sp", armor: "arm",
   dodge: "dodge", defense: "def" };
-const SAVED = ["armory", "region", "u-role", "u-sta", "u-ahead", "u-alts", "u-price", "u-maxgold", "u-craft", "i-role", "i-slot",
+const SAVED = ["armory", "region", "u-role", "u-sta", "u-pvp", "u-basehit", "i-pvp", "i-basehit", "u-days", "i-days", "u-ahead", "u-alts", "u-price", "u-maxgold", "u-craft", "i-role", "i-slot",
   "i-subclass", "i-quality", "i-lo", "i-hi", "i-level", "i-sta", "i-price", "i-maxgold", "i-craft", "i-minep", "i-limit"];
 let meta = null;
 let itemRows = [];
@@ -170,16 +178,17 @@ function stats(v) {
 function itemLink(o, prices) {
   const wowhead = typeof o.wowhead === "string" && o.wowhead.startsWith("https://") ? o.wowhead : null;
   const url = o.gold && prices ? prices.item_url.replace("{id}", o.id) : wowhead;
-  const cls = `q${o.quality ?? 1}`;
+  const cls = o.estimated ? "est" : `q${o.quality ?? 1}`;
   const name = esc(o.name);
   const link = url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener">${name}</a>` : `<span class="${cls}">${name}</span>`;
-  const tags = [o.estimated ? "~" : "", o.bop === true || o.bop === "BoP" ? "BoP" : ""].filter(Boolean).join(" ");
-  return link + (tags ? `<span class="tag">${tags}</span>` : "");
+  const tags = [o.bop === true || o.bop === "BoP" ? "BoP" : ""].filter(Boolean).join(" ");
+  const est = o.estimated ? '<span class="tag est" title="Stats are a Classic estimate, the Forever tooltip is not known yet">Classic estimate</span>' : "";
+  return link + est + (tags ? `<span class="tag">${tags}</span>` : "");
 }
 function credit(el, prices) {
   if (!prices) { el.hidden = true; return; }
   el.hidden = false;
-  el.innerHTML = `Prices are the market value in auction house ${prices.house}, fetched ${esc(prices.fetched)}. ` +
+  el.innerHTML = `Prices are the ${prices.days ? prices.days + " day median " : ""}market value in auction house ${prices.house}, fetched ${esc(prices.fetched)}. ` +
     `<a href="${prices.home}" target="_blank" rel="noopener">Data by Umbral Market</a>`;
 }
 function save() {
@@ -247,10 +256,11 @@ async function findUpgrades() {
   try {
     const d = await api("/api/upgrades", {
       armory: $("armory").value.trim(), region: $("region").value, role: $("u-role").value, sta: $("u-sta").value,
+      pvp: $("u-pvp").value, "base-hit": $("u-basehit").value,
       ahead: $("u-ahead").value, alternatives: $("u-alts").value, craft: $("u-craft").value,
       "max-gold": $("u-maxgold").value,
       baseline: $("u-baseline").checked ? "1" : "0", refresh: $("u-refresh").checked ? "1" : "",
-      ...priceParams($("u-price").value),
+      ...priceParams($("u-price").value), days: $("u-days").value,
     });
     $("u-refresh").checked = false;
     const c = d.character;
@@ -262,13 +272,14 @@ async function findUpgrades() {
       ["Professions", esc((c.professions || []).join(", ") || "none")],
       ["Armory updated", esc((c.updated || "").replace("T", " ").replace("Z", " UTC"))],
       ["Health", fmt(b.hp, 0)], ["Armor", fmt(b.armor, 0)], ["Damage (AP units)", fmt(b.total, 0)],
-      ["Stamina worth", fmt(b.sta, 2)],
+      ["10 health worth", fmt(b.sta, 2)],
+      ...(b.hit_cap != null ? [["Hit on gear", `${fmt(b.gear_hit, 1)}% of ${fmt(b.hit_cap, 0)}%`]] : []),
     ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join("");
     const body = $("u-table").querySelector("tbody");
     body.innerHTML = "";
     for (const line of d.lines) {
       const e = line.equipped;
-      const mine = e ? `${esc(e.name)}${e.unknown_suffix ? '<span class="tag">suffix not counted</span>' : ""}${e.missing ? '<span class="tag">not in db</span>' : ""}` : '<span class="tag">empty</span>';
+      const mine = e ? `${e.estimated ? `<span class="est">${esc(e.name)}</span><span class="tag est">Classic estimate</span>` : esc(e.name)}${e.unknown_suffix ? '<span class="tag">suffix not counted</span>' : ""}${e.missing ? '<span class="tag">not in db</span>' : ""}` : '<span class="tag">empty</span>';
       const opts = line.options.length ? line.options : [null];
       opts.forEach((o, n) => {
         const tr = document.createElement("tr");
@@ -344,9 +355,10 @@ async function searchItems() {
     const d = await api("/api/items", {
       role: $("i-role").value, slot: $("i-slot").value, subclass: $("i-subclass").value, quality: $("i-quality").value,
       req: `${$("i-lo").value || 0}-${$("i-hi").value || 60}`, level: $("i-level").value, sta: $("i-sta").value,
+      pvp: $("i-pvp").value, "base-hit": $("i-basehit").value,
       craft: $("i-craft").value, "one-suffix": $("i-onesfx").checked ? "1" : "", "min-ep": $("i-minep").value, "max-gold": $("i-maxgold").value, limit: $("i-limit").value,
       armory: useChar ? $("armory").value.trim() : "", region: $("region").value, use_char: useChar ? "1" : "",
-      ...priceParams($("i-price").value),
+      ...priceParams($("i-price").value), days: $("i-days").value,
     });
     itemRows = d.rows;
     itemPrices = d.prices;
@@ -356,7 +368,7 @@ async function searchItems() {
     $("i-legend").hidden = false;
     credit($("i-credit"), d.prices);
     const w = Object.entries(d.weights).map(([k, v]) => `${SHORT[k] || k} ${fmt(v, 2)}`).join(", ");
-    status.textContent = `${d.rows.length} of ${d.total} items, level ${d.level}, EP in ${d.unit}. Weights: ${w}. Stamina worth ${fmt(d.sta, 2)}.`;
+    status.textContent = `${d.rows.length} of ${d.total} items, level ${d.level}, EP in ${d.unit}. Weights: ${w}. 10 health worth ${fmt(d.sta, 2)}.`;
   } catch (e) {
     status.innerHTML = `<span class="error">${esc(e.message)}</span>`;
   }
@@ -370,7 +382,7 @@ document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
 $("rescan").onclick = rescan;
 $("u-go").onclick = findUpgrades;
 $("i-go").onclick = searchItems;
-for (const id of ["armory", "i-lo", "i-hi", "i-level", "i-sta", "i-minep", "i-limit", "u-sta", "u-ahead", "u-alts", "u-maxgold", "i-maxgold"]) {
+for (const id of ["u-basehit", "i-basehit", "armory", "i-lo", "i-hi", "i-level", "i-sta", "i-minep", "i-limit", "u-sta", "u-ahead", "u-alts", "u-maxgold", "i-maxgold"]) {
   $(id).addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     $("tab-items").hidden ? findUpgrades() : searchItems();

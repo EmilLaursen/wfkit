@@ -32,6 +32,12 @@ def connect(path=DB):
             req integer, minp integer, mkt integer, med integer, qty integer, n integer, chg24 real,
             sold_per_day real, sale_rate real, avg_sale integer, primary key (house, id, bkey));
         create index if not exists ix_prices_id on prices(id);
+        create table if not exists hist (house integer, id integer, day integer, minp integer, mkt integer,
+            med integer, qty real, primary key (house, id, day));
+        create table if not exists recipes (spell integer primary key, recipe integer, name text, profession text,
+            product integer, qty real, reagents text, taught_by text, skill integer, yellow integer, grey integer);
+        create index if not exists ix_recipes_product on recipes(product);
+        create table if not exists fetches (what text primary key, fetched integer);
     """)
     return con
 
@@ -64,8 +70,34 @@ def fetch(con, region, ruleset, faction):
             ([house] + [r[i] for i in idx] for r in data["rows"]))
         con.execute("insert or replace into houses values (?, ?, ?, ?, ?, ?, ?)",
                     (house, region, setkey, ruleset, faction, int(time.time()), updated))
-    print(f"house {house} ({region} {ruleset} {faction}): {len(data['rows'])} rows")
+    hist = get(f"/history?region={region}&house={house}")
+    hf = hist["fields"]
+    hidx = [hf.index(f) for f in ("minp", "mkt", "med", "qty")]
+    with con:
+        con.execute("delete from hist where house = ?", (house,))
+        con.executemany("insert into hist values (?, ?, ?, ?, ?, ?, ?)",
+                        ((house, int(i), day, *(v[k] for k in hidx))
+                         for i, vals in hist["items"].items()
+                         for day, v in zip(hist["days"], vals) if v))
+    print(f"house {house} ({region} {ruleset} {faction}): {len(data['rows'])} rows,"
+          f" {len(hist['items'])} items with {len(hist['days'])} days of history")
+    fetch_recipes(con)
     return house
+
+
+def fetch_recipes(con):
+    row = con.execute("select fetched from fetches where what = 'recipes'").fetchone()
+    if row and time.time() - row[0] < 86400:
+        return
+    data = get("/recipes")
+    with con:
+        con.execute("delete from recipes")
+        con.executemany("insert or replace into recipes values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        ((x["spell"], x.get("recipe"), x["name"], x["profession"], x.get("product"), x.get("qty") or 1,
+                          json.dumps(x.get("reagents") or []), json.dumps(x.get("taught_by") or []),
+                          x.get("skill"), x.get("yellow"), x.get("grey")) for x in data["recipes"]))
+        con.execute("insert or replace into fetches values ('recipes', ?)", (int(time.time()),))
+    print(f"{len(data['recipes'])} recipes")
 
 
 def main():

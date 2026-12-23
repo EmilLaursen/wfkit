@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ah
 import armory
 import ep
+import itemdb
 import upgrades
 
 PAGE = Path(__file__).resolve().parent / "site" / "index.html"
@@ -21,7 +22,7 @@ LOCK = threading.Lock()
 STATE = {"prices": None, "prices_key": None}
 
 
-def prices():
+def prices(days=0):
     if not ep.AH_DB.exists():
         return {}
     con = sqlite3.connect(ep.AH_DB)
@@ -29,9 +30,10 @@ def prices():
     if not row:
         return {}
     with LOCK:
-        if STATE["prices_key"] != row:
-            STATE["prices"] = ep.load_prices(row[0])
-            STATE["prices_key"] = row
+        key = (row, days)
+        if STATE["prices_key"] != key:
+            STATE["prices"] = ep.load_prices(row[0], days)
+            STATE["prices_key"] = key
         return STATE["prices"]
 
 
@@ -89,7 +91,7 @@ def api_items(q):
     else:
         ep.settle(a)
     craft_filter(a, q, char)
-    pr = prices() if a.ah or a.listed else {}
+    pr = prices(a.days) if a.ah or a.listed else {}
     if (a.ah or a.listed) and not pr:
         raise LookupError("no auction data yet, press Rescan AH")
     scored, off, dfn, unit, _ = ep.rank(a, pr)
@@ -105,18 +107,19 @@ def api_upgrades(q):
     char = load_character(q)
     upgrades.apply_baseline(a, char, q.get("baseline", "1") == "1")
     craft_filter(a, q, char)
-    pr = prices() if a.ah or a.listed else {}
+    pr = prices(a.days) if a.ah or a.listed else {}
     out = upgrades.compute(a, char, pr, a.ahead)
     summary = {k: v for k, v in char.items() if k != "gear"}
     return {"character": summary, "lines": out["lines"], "unit": out["unit"], "level": a.level,
-            "baseline": {"hp": a.hp, "armor": a.armor, "total": a.total, "sta": a.sta},
+            "baseline": {"hp": a.hp, "armor": a.armor, "total": a.total, "sta": a.sta,
+                         "gear_hit": out["gear_hit"], "hit_cap": out["hit_cap"]},
             "prices": price_info(pr)}
 
 
 def price_info(pr):
     if not pr:
         return None
-    return {"house": pr.house, "fetched": pr.age, "credit": ep.CREDIT, "home": "https://umbralmarket.com/forever",
+    return {"house": pr.house, "fetched": pr.age, "days": pr.days, "credit": ep.CREDIT, "home": "https://umbralmarket.com/forever",
             "item_url": ep.ITEM_URL}
 
 
@@ -204,7 +207,13 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser(description="Local web UI for the druid item tools")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-refresh", action="store_true", help="do not refresh the item database at start")
     a = p.parse_args()
+    if not a.no_refresh:
+        try:
+            itemdb.refresh(ep.DB)
+        except OSError as e:
+            print(f"item database refresh failed: {e}")
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     print(f"http://127.0.0.1:{a.port}/")
     server.serve_forever()
